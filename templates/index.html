@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NoOneAskForThisButYeah</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <!-- Sidebar -->
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <h3>📁 File History</h3>
+            <button class="sidebar-close" id="sidebarClose" aria-label="Close">&times;</button>
+        </div>
+        <div class="sidebar-content" id="historyList">
+            <p class="empty-history">No files uploaded yet</p>
+        </div>
+        <!-- Bottom action -->
+        <div class="sidebar-footer">
+            <button class="history-clear" id="historyClearBtnBottom">Remove All</button>
+        </div>
+    </div>
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <!-- Header -->
+    <header class="header">
+        <div class="header-content">
+            <div class="header-left">
+                <button class="menu-toggle" id="menuToggle" title="File History">
+                    <span class="menu-icon"></span>
+                    <span class="menu-icon"></span>
+                    <span class="menu-icon"></span>
+                </button>
+                <h1 class="logo">NoOneAskForThisButYeah</h1>
+            </div>
+            <div class="header-right">
+                <button class="theme-toggle" id="themeToggle" title="Toggle Dark/Light Mode">
+                    <span class="theme-icon">🌙</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <!-- Upload Section -->
+        <section class="upload-section" id="uploadSection">
+            <div class="upload-container">
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">📤</div>
+                    <h2>Upload Dataset</h2>
+                    <p>Drag & drop Excel (.xlsx) or CSV (.csv) file here</p>
+                    <p class="upload-or">or</p>
+                    <label class="upload-button">
+                        <input type="file" id="fileInput" accept=".xlsx,.csv" hidden>
+                        Choose File
+                    </label>
+                    <p class="upload-info">Column format: initials, date_of_birth, gender, height_cm, weight_kg, status, health_issues</p>
+                </div>
+
+                <!-- Helper actions below upload area -->
+                <div class="helper-actions">
+                    <button class="helper-btn" id="downloadTemplateBtn">Download template</button>
+                    <button class="helper-btn secondary" id="tryDummyBtn">Try using dummy dataset</button>
+                </div>
+
+                <div class="loading" id="loading">
+                    <div class="loading-spinner"></div>
+                    <p>Processing data...</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Results Section -->
+        <section class="results-section" id="resultsSection" style="display:none;">
+            <div class="card statistics-card">
+                <div class="card-header">
+                    <h3>📊 Statistics</h3>
+                    <span class="filename" id="currentFilename"></span>
+                </div>
+                <div class="statistics-grid" id="statisticsGrid"></div>
+            </div>
+
+            <div class="results-grid">
+                <!-- High School -->
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h3>🎓 High School Students</h3>
+                        <span class="total-badge" id="smaTotalBadge">0 participants</span>
+                    </div>
+                    <div class="groups-container">
+                        <div class="group group-a">
+                            <h4>Group A</h4>
+                            <div class="group-count" id="smaGroupACount">0</div>
+                            <ul class="participant-list" id="smaGroupA"></ul>
+                        </div>
+                        <div class="group group-b">
+                            <h4>Group B</h4>
+                            <div class="group-count" id="smaGroupBCount">0</div>
+                            <ul class="participant-list" id="smaGroupB"></ul>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- College -->
+                <div class="card result-card">
+                    <div class="card-header">
+                        <h3>🎓 College Students</h3>
+                        <span class="total-badge" id="mahasiswaTotalBadge">0 participants</span>
+                    </div>
+                    <div class="groups-container">
+                        <div class="group group-a">
+                            <h4>Group A</h4>
+                            <div class="group-count" id="mahasiswaGroupACount">0</div>
+                            <ul class="participant-list" id="mahasiswaGroupA"></ul>
+                        </div>
+                        <div class="group group-b">
+                            <h4>Group B</h4>
+                            <div class="group-count" id="mahasiswaGroupBCount">0</div>
+                            <ul class="participant-list" id="mahasiswaGroupB"></ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="action-buttons">
+                <button class="btn btn-primary" id="downloadBtn">Download Results</button>
+            </div>
+        </section>
+    </main>
+
+    <!-- Notification (disabled visually) -->
+    <div class="notification" id="notification">
+        <span class="notification-message"></span>
+    </div>
+
+    <!-- Download format chooser -->
+    <div class="download-chooser" id="downloadChooser" aria-hidden="true">
+        <div class="download-chooser__backdrop"></div>
+        <div class="download-chooser__card" role="dialog" aria-modal="true">
+            <button class="download-chooser__close" id="downloadChooserClose" aria-label="Close">✕</button>
+            <div class="download-chooser__title">Select download format</div>
+            <div class="download-chooser__actions">
+                <button class="download-chooser__btn xlsx" id="downloadAsXlsx">Excel (.xlsx)</button>
+                <button class="download-chooser__btn csv" id="downloadAsCsv">CSV (.csv)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Participant Detail Modal -->
+    <div class="participant-modal" id="participantModal" aria-hidden="true">
+        <div class="participant-modal__backdrop"></div>
+        <div class="participant-modal__card" role="dialog" aria-modal="true">
+            <button class="participant-modal__close" id="participantModalClose" aria-label="Close">✕</button>
+            <div class="participant-modal__header">
+                <div class="participant-modal__avatar" id="pmAvatar">👤</div>
+                <div>
+                    <div class="participant-modal__name" id="pmName">-</div>
+                    <div class="participant-modal__status" id="pmStatus">-</div>
+                </div>
+            </div>
+            <div class="participant-modal__grid">
+                <div class="pm-pill"><span>Gender</span><strong id="pmGender">-</strong></div>
+                <div class="pm-pill"><span>Height</span><strong id="pmHeight">-</strong></div>
+                <div class="pm-pill"><span>Weight</span><strong id="pmWeight">-</strong></div>
+                <div class="pm-pill"><span>Health Issues</span><strong id="pmHealth">-</strong></div>
+                <div class="pm-pill pm-wide"><span>Date of Birth</span><strong id="pmDob">-</strong></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Confirm Modal -->
+    <div class="confirm-modal" id="confirmModal" aria-hidden="true">
+        <div class="confirm-modal__backdrop"></div>
+        <div class="confirm-modal__card" role="dialog" aria-modal="true">
+            <div class="confirm-modal__title">Confirmation</div>
+            <div class="confirm-modal__message" id="confirmMessage">Delete this file?</div>
+            <div class="confirm-modal__actions">
+                <button class="confirm-btn secondary" id="confirmNo">Cancel</button>
+                <button class="confirm-btn primary" id="confirmYes">Delete</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="cookie-banner" id="cookieBanner" role="dialog" aria-live="polite">
+      <div class="cookie-banner__text">
+        This site uses session cookies for upload/history features. Allow?
+      </div>
+      <div class="cookie-banner__actions">
+        <button class="cookie-btn primary" id="cookieAccept">Allow</button>
+        <button class="cookie-btn" id="cookieDecline">Decline</button>
+      </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
