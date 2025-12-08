@@ -45,14 +45,16 @@ var cookieAccept = document.getElementById('cookieAccept');
 var cookieDecline = document.getElementById('cookieDecline');
 
 var HISTORY_KEY = 'upload_history';
+var THEME_KEY = 'theme';
+var mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
-// Guard against missing elements
-function safe(fn) { try { fn(); } catch(e) {} }
+function safe(fn) { try { fn(); } catch(e) { console.error(e); } }
 
 document.addEventListener('DOMContentLoaded', function() {
     safe(initTheme);
     safe(setupEventListeners);
     safe(initCookieConsent);
+    safe(loadHistory);
 });
 
 function setupEventListeners() {
@@ -65,8 +67,7 @@ function setupEventListeners() {
     if (uploadArea) {
         uploadArea.addEventListener('click', function(e) {
             if (!fileInput) return;
-            // Only trigger when clicking the empty area (not the label/button/input inside)
-            if (e.target === uploadArea || e.target === uploadArea.parentElement) {
+            if (e.target === uploadArea || e.target.parentElement === uploadArea) {
                 fileInput.click();
             }
         });
@@ -97,10 +98,6 @@ function setupEventListeners() {
     if (historyClearBtnBottom) historyClearBtnBottom.addEventListener('click', clearHistoryAll);
 }
 
-// Minimal implementations needed for run
-var THEME_KEY = 'theme';
-var mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-
 function initTheme() {
     var stored = localStorage.getItem(THEME_KEY);
     var systemDark = mediaQuery && mediaQuery.matches;
@@ -108,15 +105,14 @@ function initTheme() {
     applyTheme(theme);
 
     if (mediaQuery) {
-        // live update when system theme changes, unless user set a manual override
         var mqHandler = function(e) {
-            if (localStorage.getItem(THEME_KEY)) return; // keep manual choice
+            if (localStorage.getItem(THEME_KEY)) return;
             applyTheme(e.matches ? 'dark' : 'light');
         };
         if (mediaQuery.addEventListener) {
             mediaQuery.addEventListener('change', mqHandler);
         } else if (mediaQuery.addListener) {
-            mediaQuery.addListener(mqHandler); // Safari fallback
+            mediaQuery.addListener(mqHandler);
         }
     }
 }
@@ -137,7 +133,6 @@ function openSidebar() {
     if (sidebar) sidebar.classList.add('open');
     if (sidebarOverlay) sidebarOverlay.classList.add('visible');
 
-    // Inject "+ New Dataset" if missing
     var header = sidebar ? sidebar.querySelector('.sidebar-header') : null;
     if (header && !header.querySelector('.new-dataset-btn')) {
         var btn = document.createElement('button');
@@ -158,7 +153,6 @@ function openSidebar() {
             header.appendChild(btn);
         }
     }
-
     safe(loadHistory);
 }
 
@@ -167,7 +161,8 @@ function closeSidebar() {
     if (sidebarOverlay) sidebarOverlay.classList.remove('visible');
 }
 
-// Get history from localStorage
+// ============ LOCAL HISTORY (localStorage) ============
+
 function getLocalHistory() {
     try {
         var data = localStorage.getItem(HISTORY_KEY);
@@ -177,36 +172,30 @@ function getLocalHistory() {
     }
 }
 
-// Save history to localStorage
 function saveLocalHistory(history) {
     try {
         localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
     } catch (e) {}
 }
 
-// Add item to history
 function addToLocalHistory(item) {
     var history = getLocalHistory();
-    // Prevent duplicates by saved_name
     history = history.filter(function(h) { return h.saved_name !== item.saved_name; });
-    history.unshift(item); // newest first
-    if (history.length > 20) history = history.slice(0, 20); // limit
+    history.unshift(item);
+    if (history.length > 20) history = history.slice(0, 20);
     saveLocalHistory(history);
 }
 
-// Remove item from history
 function removeFromLocalHistory(savedName) {
     var history = getLocalHistory();
     history = history.filter(function(h) { return h.saved_name !== savedName; });
     saveLocalHistory(history);
 }
 
-// Clear all history
 function clearLocalHistory() {
     localStorage.removeItem(HISTORY_KEY);
 }
 
-// Load and render history from localStorage
 function loadHistory() {
     var history = getLocalHistory();
     if (!historyList) return;
@@ -222,7 +211,6 @@ function loadHistory() {
         });
         historyList.innerHTML = html;
 
-        // Bind click to reprocess
         var items = historyList.querySelectorAll('.history-item');
         items.forEach(function(el) {
             el.addEventListener('click', function(e) {
@@ -234,7 +222,6 @@ function loadHistory() {
             });
         });
 
-        // Bind delete buttons
         var delBtns = historyList.querySelectorAll('.history-item-delete');
         delBtns.forEach(function(btn) {
             btn.addEventListener('click', function(e) {
@@ -249,7 +236,6 @@ function loadHistory() {
     }
 }
 
-// Delete single item (client-side)
 function deleteHistoryItem(filename) {
     showConfirm('Delete this file from history?', function() {
         removeFromLocalHistory(filename);
@@ -257,7 +243,6 @@ function deleteHistoryItem(filename) {
     });
 }
 
-// Clear all history (client-side)
 function clearHistoryAll() {
     showConfirm('Remove all history?', function() {
         clearLocalHistory();
@@ -265,88 +250,39 @@ function clearHistoryAll() {
     });
 }
 
-// Minimal implementations needed for run
-var THEME_KEY = 'theme';
-var mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-
-function initTheme() {
-    var stored = localStorage.getItem(THEME_KEY);
-    var systemDark = mediaQuery && mediaQuery.matches;
-    var theme = stored || (systemDark ? 'dark' : 'light');
-    applyTheme(theme);
-
-    if (mediaQuery) {
-        // live update when system theme changes, unless user set a manual override
-        var mqHandler = function(e) {
-            if (localStorage.getItem(THEME_KEY)) return; // keep manual choice
-            applyTheme(e.matches ? 'dark' : 'light');
-        };
-        if (mediaQuery.addEventListener) {
-            mediaQuery.addEventListener('change', mqHandler);
-        } else if (mediaQuery.addListener) {
-            mediaQuery.addListener(mqHandler); // Safari fallback
-        }
-    }
+function reprocessFileSession(savedName, originalName) {
+    showLoading();
+    var url = '/history/reprocess/' + encodeURIComponent(savedName) + '?original=' + encodeURIComponent(originalName || '');
+    fetch(url, { cache: 'no-store' })
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+          if (data.success) {
+              displayResults(data);
+              closeSidebar();
+          } else {
+              hideLoading();
+              alert(data.error || 'Failed to load file');
+          }
+      })
+      .catch(function(){ 
+          hideLoading(); 
+          alert('Failed to load file');
+      });
 }
 
-function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    if (themeIcon) themeIcon.textContent = theme === 'dark' ? '☀️' : '🌙';
-}
+// ============ UPLOAD HANDLING ============
 
-function toggleTheme() {
-    var current = document.documentElement.getAttribute('data-theme') || 'light';
-    var next = current === 'dark' ? 'light' : 'dark';
-    localStorage.setItem(THEME_KEY, next);
-    applyTheme(next);
-}
-
-function openSidebar() {
-    if (sidebar) sidebar.classList.add('open');
-    if (sidebarOverlay) sidebarOverlay.classList.add('visible');
-
-    // Inject "+ New Dataset" if missing
-    var header = sidebar ? sidebar.querySelector('.sidebar-header') : null;
-    if (header && !header.querySelector('.new-dataset-btn')) {
-        var btn = document.createElement('button');
-        btn.className = 'new-dataset-btn';
-        btn.textContent = '+ New Dataset';
-        btn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            if (uploadSection && resultsSection) {
-                resultsSection.style.display = 'none';
-                uploadSection.style.display = 'flex';
-            }
-            closeSidebar();
-        });
-        var closeBtn = header.querySelector('#sidebarClose');
-        if (closeBtn) {
-            header.insertBefore(btn, closeBtn);
-        } else {
-            header.appendChild(btn);
-        }
-    }
-
-    safe(loadHistory);
-}
-
-function closeSidebar() {
-    if (sidebar) sidebar.classList.remove('open');
-    if (sidebarOverlay) sidebarOverlay.classList.remove('visible');
-}
-
-// Upload handling
 function handleDragOver(e){ e.preventDefault(); if (uploadArea) uploadArea.classList.add('dragover'); }
 function handleDragLeave(e){ e.preventDefault(); if (uploadArea) uploadArea.classList.remove('dragover'); }
 function handleDrop(e){
     e.preventDefault();
     if (uploadArea) uploadArea.classList.remove('dragover');
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length>0) {
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
         processFile(e.dataTransfer.files[0]);
     }
 }
 function handleFileSelect(e){
-    if (e.target.files.length>0) processFile(e.target.files[0]);
+    if (e.target.files.length > 0) processFile(e.target.files[0]);
 }
 
 function showLoading(){ if (loading) loading.classList.add('visible'); }
@@ -354,15 +290,17 @@ function hideLoading(){ if (loading) loading.classList.remove('visible'); }
 
 function processFile(file) {
     var ext = file.name.split('.').pop().toLowerCase();
-    if (ext !== 'xlsx' && ext !== 'csv') { return; }
+    if (ext !== 'xlsx' && ext !== 'csv') { 
+        alert('Please use .xlsx or .csv file');
+        return; 
+    }
     showLoading();
     var formData = new FormData();
     formData.append('file', file);
-    fetch('/upload', { method:'POST', body:formData })
+    fetch('/upload', { method: 'POST', body: formData })
       .then(function(r){ return r.json(); })
       .then(function(data){
           if (data.success) {
-              // Save to localStorage history
               addToLocalHistory({
                   original_name: data.filename,
                   saved_name: data.saved_name,
@@ -376,8 +314,8 @@ function processFile(file) {
           }
       })
       .catch(function(err) {
-        hideLoading();
-        alert('Upload error');
+          hideLoading();
+          alert('Upload error');
       });
     if (fileInput) fileInput.value = '';
 }
@@ -458,7 +396,6 @@ function bindParticipantDetails(listSelector) {
     var items = list.querySelectorAll('.participant-item');
     items.forEach(function(item) {
         item.addEventListener('click', function() { openParticipantModal(item); });
-        item.addEventListener('touchstart', function(){ openParticipantModal(item); }, { passive: true });
     });
 }
 
@@ -479,11 +416,9 @@ function closeParticipantModal() {
     if (participantModal) participantModal.classList.remove('active');
 }
 
-// Download chooser
 function openDownloadChooser(){ if (downloadChooser) downloadChooser.classList.add('active'); }
 function closeDownloadChooser(){ if (downloadChooser) downloadChooser.classList.remove('active'); }
 
-// Themed confirm helper
 function showConfirm(message, onConfirm) {
     if (!confirmModal) { if (confirm(message)) onConfirm(); return; }
     confirmMessage.textContent = message || 'Are you sure?';
@@ -495,18 +430,14 @@ function showConfirm(message, onConfirm) {
     };
     confirmYes.onclick = function() { clean(); onConfirm(); };
     confirmNo.onclick = clean;
-    confirmModal.addEventListener('click', function(e) {
-        if (e.target === confirmModal || e.target.classList.contains('confirm-modal__backdrop')) clean();
-    }, { once: true });
 }
 
-// Prevent cached downloads by adding ts param
 function downloadResults(format) {
     closeDownloadChooser();
     if (!downloadBtn) return;
     var originalText = downloadBtn.textContent;
     downloadBtn.classList.add('loading');
-    downloadBtn.textContent = 'Menyiapkan...';
+    downloadBtn.textContent = 'Preparing...';
 
     var params = new URLSearchParams();
     params.set('format', format === 'csv' ? 'csv' : 'xlsx');
@@ -519,13 +450,13 @@ function downloadResults(format) {
           var dlUrl = window.URL.createObjectURL(blob);
           var a = document.createElement('a');
           a.href = dlUrl;
-          a.download = ''; // server sets name; fallback below
+          a.download = '';
           document.body.appendChild(a);
           a.click();
           window.URL.revokeObjectURL(dlUrl);
           document.body.removeChild(a);
       })
-      .catch(function(){})
+      .catch(function(){ alert('Download failed'); })
       .finally(function(){
           downloadBtn.classList.remove('loading');
           downloadBtn.textContent = originalText;
@@ -537,17 +468,7 @@ function downloadTemplate(format) {
 }
 
 function useDummy() {
-    // Just download the dummy CSV; user can upload it manually afterward.
     window.location.href = '/dummy';
-}
-
-function clearHistoryAll() {
-    showConfirm('Remove all history and related files?', function() {
-        fetch('/history/clear', { method: 'DELETE' })
-          .then(function(r){ return r.json(); })
-          .then(function(){ safe(loadHistory); })
-          .catch(function(){ safe(loadHistory); });
-    });
 }
 
 function initCookieConsent() {
