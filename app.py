@@ -22,7 +22,8 @@ app.secret_key = 'stratified_randomization_secret_key_2024'
 UPLOAD_FOLDER = 'uploads'
 ALLOWED_EXTENSIONS = {'xlsx', 'csv'}
 
-BASE_UPLOAD_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'private_uploads'))
+# Ensure this path exists and is writable
+BASE_UPLOAD_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), 'private_uploads'))
 os.makedirs(BASE_UPLOAD_ROOT, exist_ok=True)
 
 if not os.path.exists(UPLOAD_FOLDER):
@@ -380,65 +381,63 @@ def index():
     return render_template('index.html')
 
 
+# Remove or simplify /history route (no server-side history)
+@app.route('/history', methods=['GET'])
+def history():
+    # History is now client-side only; return empty
+    return jsonify({'success': True, 'history': []})
+
+@app.route('/history/delete/<saved_name>', methods=['DELETE'])
+def delete_history(saved_name):
+    # Client-side only; no-op
+    return jsonify({'success': True})
+
+@app.route('/history/clear', methods=['DELETE'])
+def clear_history_route():
+    # Client-side only; no-op
+    return jsonify({'success': True})
+
+# Upload still saves to session-scoped private dir, but returns info for client storage
 @app.route('/upload', methods=['POST'])
 def upload_file():
-    print("\n" + "="*50)
-    print("UPLOAD REQUEST RECEIVED")
-    print("="*50)
-    
     try:
         if 'file' not in request.files:
             return jsonify({'success': False, 'error': 'No file uploaded'})
-        
         file = request.files['file']
-        print(f"Filename: {file.filename}")
-        
         if file.filename == '':
             return jsonify({'success': False, 'error': 'No file selected'})
-        
-        if file and allowed_file(file.filename):
-            filename = secure_filename(file.filename)
-            timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
-            unique_filename = f"{timestamp}_{filename}"
-            # Save to a per-session private directory with a random name
-            upload_dir = get_session_upload_dir()
-            ext = os.path.splitext(file.filename)[1].lower()
-            saved_name = uuid.uuid4().hex + ext
-            saved_path = os.path.join(upload_dir, saved_name)
-            
-            print(f"Saving file to: {saved_path}")
-            file.save(saved_path)
-            print(f"File saved. Size: {os.path.getsize(saved_path)} bytes")
-            
-            success, result = baca_file_data(saved_path)
-            
-            if not success:
-                print(f"ERROR: {result}")
-                return jsonify({'success': False, 'error': result})
-            
-            data_peserta = result
-            statistics = get_statistics(data_peserta)
-            hasil_alokasi = proses_berdasarkan_status(data_peserta)
-            
-            session['last_saved'] = saved_path  # full private path
-            session['last_original'] = file.filename
-            session.modified = True
-            
-            # Track only in session (no global history exposed)
-            
-            return jsonify({
-                'success': True,
-                'filename': file.filename,
-                'statistics': statistics,
-                'hasil_alokasi': hasil_alokasi
-            })
-        
-        return jsonify({'success': False, 'error': 'Unsupported file format. Use .xlsx or .csv'})
-    
+        if not allowed_file(file.filename):
+            return jsonify({'success': False, 'error': 'Unsupported file format. Use .xlsx or .csv'})
+
+        upload_dir = get_session_upload_dir()
+        ext = os.path.splitext(file.filename)[1].lower()
+        saved_name = uuid.uuid4().hex + ext
+        saved_path = os.path.join(upload_dir, saved_name)
+        file.save(saved_path)
+
+        ok, data_peserta = baca_file_data(saved_path)
+        if not ok:
+            return jsonify({'success': False, 'error': data_peserta})
+
+        statistics = get_statistics(data_peserta)
+        hasil_alokasi = proses_berdasarkan_status(data_peserta)
+
+        session['last_saved'] = saved_path
+        session['last_original'] = file.filename
+        session.modified = True
+
+        return jsonify({
+            'success': True,
+            'filename': file.filename,
+            'saved_name': saved_name,  # for client-side history
+            'count': len(data_peserta),
+            'timestamp': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
+            'statistics': statistics,
+            'hasil_alokasi': hasil_alokasi
+        })
     except Exception as e:
-        print(f"EXCEPTION: {str(e)}")
-        traceback.print_exc()
-        return jsonify({'success': False, 'error': f'Server error: {str(e)}'})
+        return jsonify({'success': False, 'error': f'Server error: {str(e)}'}), 500
+
 
 @app.route('/download', methods=['GET'])
 def download_result():
