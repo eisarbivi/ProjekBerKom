@@ -400,7 +400,12 @@ def download_result():
                 writer.writerow([p['inisial'], p['tanggal_lahir'], p['jenis_kelamin'], p['tinggi_badan'], p['berat_badan'], p['status'], p['masalah_kesehatan'], 'B'])
         mem = io.BytesIO(out_txt.getvalue().encode('utf-8'))
         mem.seek(0)
-        resp = send_file(mem, mimetype='text/csv', as_attachment=True, download_name=f'{base_name}_result.csv')
+        resp = send_file(
+            mem, 
+            mimetype='text/csv', 
+            as_attachment=True, 
+            download_name=f'{base_name}_result.csv'
+        )
     else:
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine='openpyxl') as writer:
@@ -419,11 +424,19 @@ def download_result():
                     df.columns = ['Initials','Date of Birth','Gender','Height (cm)','Weight (kg)','Status','Health Issues','Group']
                     df.to_excel(writer, sheet_name=status, index=False)
         output.seek(0)
-        resp = send_file(output, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True, download_name=f'{base_name}_result.xlsx')
+        resp = send_file(
+            output, 
+            mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 
+            as_attachment=True, 
+            download_name=f'{base_name}_result.xlsx'
+        )
 
+    # Headers for mobile compatibility
     resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     resp.headers['Pragma'] = 'no-cache'
     resp.headers['Expires'] = '0'
+    resp.headers['Content-Disposition'] = f'attachment; filename="{base_name}_result.{fmt}"'
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
     return resp
 
 

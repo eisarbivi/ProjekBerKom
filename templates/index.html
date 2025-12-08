@@ -52,10 +52,14 @@
                     <h2>Upload Dataset</h2>
                     <p>Drag & drop Excel (.xlsx) or CSV (.csv) file here</p>
                     <p class="upload-or">or</p>
-                    <label class="upload-button">
-                        <input type="file" id="fileInput" accept=".xlsx,.csv" hidden>
+                    <label class="upload-button" for="fileInput">
                         Choose File
                     </label>
+                    <!-- Fix for iOS: explicit accept types and capture attribute -->
+                    <input type="file" 
+                           id="fileInput" 
+                           accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" 
+                           style="display:none;">
                     <p class="upload-info">Column format: initials, date_of_birth, gender, height_cm, weight_kg, status, health_issues</p>
                 </div>
 

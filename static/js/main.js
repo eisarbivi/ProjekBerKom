@@ -65,11 +65,11 @@ function setupEventListeners() {
 
     if (fileInput) fileInput.addEventListener('change', handleFileSelect);
     if (uploadArea) {
-        uploadArea.addEventListener('click', function(e) {
-            if (!fileInput) return;
-            if (e.target === uploadArea || e.target.parentElement === uploadArea) {
-                fileInput.click();
-            }
+        // Fix for iOS: use touchend as well
+        uploadArea.addEventListener('click', triggerFileInput);
+        uploadArea.addEventListener('touchend', function(e) {
+            e.preventDefault();
+            triggerFileInput(e);
         });
         uploadArea.addEventListener('dragover', handleDragOver);
         uploadArea.addEventListener('dragleave', handleDragLeave);
@@ -96,6 +96,13 @@ function setupEventListeners() {
     if (tryDummyBtn) tryDummyBtn.addEventListener('click', useDummy);
     if (historyClearBtn) historyClearBtn.addEventListener('click', clearHistoryAll);
     if (historyClearBtnBottom) historyClearBtnBottom.addEventListener('click', clearHistoryAll);
+}
+
+function triggerFileInput(e) {
+    if (!fileInput) return;
+    // Prevent triggering on button/label clicks
+    if (e.target.tagName === 'BUTTON' || e.target.tagName === 'LABEL' || e.target.tagName === 'INPUT') return;
+    fileInput.click();
 }
 
 function initTheme() {
@@ -282,23 +289,57 @@ function handleDrop(e){
     }
 }
 function handleFileSelect(e){
-    if (e.target.files.length > 0) processFile(e.target.files[0]);
+    if (e.target.files && e.target.files.length > 0) {
+        processFile(e.target.files[0]);
+    }
 }
 
 function showLoading(){ if (loading) loading.classList.add('visible'); }
 function hideLoading(){ if (loading) loading.classList.remove('visible'); }
 
 function processFile(file) {
-    var ext = file.name.split('.').pop().toLowerCase();
-    if (ext !== 'xlsx' && ext !== 'csv') { 
-        alert('Please use .xlsx or .csv file');
-        return; 
+    if (!file) {
+        alert('No file selected');
+        return;
     }
+    
+    var fileName = file.name || 'uploaded_file';
+    var ext = fileName.split('.').pop().toLowerCase();
+    
+    // iOS sometimes returns weird MIME types, so check extension
+    if (ext !== 'xlsx' && ext !== 'csv') {
+        // Also check MIME type as fallback
+        var validTypes = [
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.ms-excel',
+            'text/csv',
+            'text/comma-separated-values',
+            'application/csv'
+        ];
+        if (!validTypes.includes(file.type)) {
+            alert('Please use .xlsx or .csv file. Received: ' + (file.type || 'unknown type'));
+            return;
+        }
+    }
+    
     showLoading();
     var formData = new FormData();
-    formData.append('file', file);
-    fetch('/upload', { method: 'POST', body: formData })
-      .then(function(r){ return r.json(); })
+    // Explicitly set filename for iOS compatibility
+    formData.append('file', file, fileName);
+    
+    fetch('/upload', { 
+        method: 'POST', 
+        body: formData,
+        // Ensure no caching issues on iOS
+        cache: 'no-store',
+        credentials: 'same-origin'
+    })
+      .then(function(r){ 
+          if (!r.ok) {
+              throw new Error('Server error: ' + r.status);
+          }
+          return r.json(); 
+      })
       .then(function(data){
           if (data.success) {
               addToLocalHistory({
@@ -315,7 +356,8 @@ function processFile(file) {
       })
       .catch(function(err) {
           hideLoading();
-          alert('Upload error');
+          console.error('Upload error:', err);
+          alert('Upload error: ' + err.message);
       });
     if (fileInput) fileInput.value = '';
 }
@@ -444,23 +486,43 @@ function downloadResults(format) {
     params.set('ts', Date.now());
     var url = '/download?' + params.toString();
 
-    fetch(url, { cache: 'no-store' })
-      .then(function(r){ if (!r.ok) throw new Error(); return r.blob(); })
-      .then(function(blob){
-          var dlUrl = window.URL.createObjectURL(blob);
-          var a = document.createElement('a');
-          a.href = dlUrl;
-          a.download = '';
-          document.body.appendChild(a);
-          a.click();
-          window.URL.revokeObjectURL(dlUrl);
-          document.body.removeChild(a);
-      })
-      .catch(function(){ alert('Download failed'); })
-      .finally(function(){
-          downloadBtn.classList.remove('loading');
-          downloadBtn.textContent = originalText;
-      });
+    // Detect mobile
+    var isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+
+    if (isMobile) {
+        // Mobile: use direct navigation instead of fetch+blob
+        downloadBtn.classList.remove('loading');
+        downloadBtn.textContent = originalText;
+        window.location.href = url;
+    } else {
+        // Desktop: use fetch+blob for better UX
+        fetch(url, { cache: 'no-store' })
+          .then(function(r){ 
+              if (!r.ok) throw new Error('Download failed'); 
+              return r.blob(); 
+          })
+          .then(function(blob){
+              var dlUrl = window.URL.createObjectURL(blob);
+              var a = document.createElement('a');
+              a.href = dlUrl;
+              a.download = 'results.' + format;
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(function() {
+                  window.URL.revokeObjectURL(dlUrl);
+                  document.body.removeChild(a);
+              }, 100);
+          })
+          .catch(function(err){ 
+              console.error(err);
+              // Fallback to direct navigation
+              window.location.href = url;
+          })
+          .finally(function(){
+              downloadBtn.classList.remove('loading');
+              downloadBtn.textContent = originalText;
+          });
+    }
 }
 
 function downloadTemplate(format) {
