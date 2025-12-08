@@ -11,8 +11,8 @@ import json
 from werkzeug.utils import secure_filename
 import io
 import traceback
-import string  # added
-import csv  # add near other imports
+import string
+import csv
 import uuid
 import shutil
 
@@ -22,7 +22,6 @@ app.secret_key = 'stratified_randomization_secret_key_2024'
 UPLOAD_FOLDER = 'uploads'
 ALLOWED_EXTENSIONS = {'xlsx', 'csv'}
 
-# Ensure this path exists and is writable
 BASE_UPLOAD_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), 'private_uploads'))
 os.makedirs(BASE_UPLOAD_ROOT, exist_ok=True)
 
@@ -104,7 +103,6 @@ def baca_file_data(file_path):
         if file_extension == '.xlsx':
             df = pd.read_excel(file_path)
         elif file_extension == '.csv':
-            # Try different encodings and separators for CSV
             try:
                 df = pd.read_csv(file_path, encoding='utf-8')
             except:
@@ -121,7 +119,6 @@ def baca_file_data(file_path):
         print(f"File loaded. Shape: {df.shape}")
         print(f"Columns found: {list(df.columns)}")
         
-        # Clean column names
         df.columns = df.columns.str.lower().str.strip().str.replace(' ', '_')
         print(f"Cleaned columns: {list(df.columns)}")
         
@@ -274,66 +271,6 @@ def get_statistics(data_peserta):
     return stats
 
 
-def save_to_history(original_name, saved_name, count):
-    history_file = os.path.join(UPLOAD_FOLDER, 'history.json')
-    
-    history = []
-    if os.path.exists(history_file):
-        with open(history_file, 'r') as f:
-            history = json.load(f)
-    
-    history.insert(0, {
-        'original_name': original_name,
-        'saved_name': saved_name,
-        'count': count,
-        'timestamp': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    })
-    
-    history = history[:20]
-    
-    with open(history_file, 'w') as f:
-        json.dump(history, f)
-
-
-def delete_from_history(saved_name):
-    history_file = os.path.join(UPLOAD_FOLDER, 'history.json')
-    
-    if os.path.exists(history_file):
-        with open(history_file, 'r') as f:
-            history = json.load(f)
-        
-        history = [h for h in history if h['saved_name'] != saved_name]
-        
-        with open(history_file, 'w') as f:
-            json.dump(history, f)
-    
-    # Delete the actual file
-    file_path = os.path.join(UPLOAD_FOLDER, saved_name)
-    if os.path.exists(file_path):
-        os.remove(file_path)
-
-
-def clear_history():
-    history_file = os.path.join(UPLOAD_FOLDER, 'history.json')
-    # delete uploaded files referenced in history
-    if os.path.exists(history_file):
-        try:
-            with open(history_file, 'r') as f:
-                hist = json.load(f)
-            for h in hist:
-                fp = os.path.join(UPLOAD_FOLDER, h.get('saved_name', ''))
-                if fp.startswith(UPLOAD_FOLDER) and os.path.exists(fp):
-                    try:
-                        os.remove(fp)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-        try:
-            os.remove(history_file)
-        except Exception:
-            pass
-
 def get_session_upload_dir():
     sid = session.get('sid')
     if not sid:
@@ -344,12 +281,36 @@ def get_session_upload_dir():
     os.makedirs(path, exist_ok=True)
     return path
 
+
+# ============ ROUTES (NO DUPLICATES) ============
+
+@app.route('/', methods=['GET'])
+def index():
+    session.pop('last_original', None)
+    session.pop('last_saved', None)
+    return render_template('index.html')
+
+
+@app.route('/history', methods=['GET'])
+def history():
+    # History is now client-side only; return empty
+    return jsonify({'success': True, 'history': []})
+
+
+@app.route('/history/delete/<saved_name>', methods=['DELETE'])
+def delete_history(saved_name):
+    # Client-side only; no-op
+    return jsonify({'success': True})
+
+
+@app.route('/history/clear', methods=['DELETE'])
+def clear_history_route():
+    # Client-side only; no-op
+    return jsonify({'success': True})
+
+
 @app.route('/history/reprocess/<saved_name>', methods=['GET'])
 def reprocess_history_session(saved_name):
-    """
-    Reprocess a previously uploaded file from this session's private dir.
-    saved_name is the basename stored in session history.
-    """
     upload_dir = get_session_upload_dir()
     file_path = os.path.join(upload_dir, saved_name)
     if not os.path.exists(file_path):
@@ -360,7 +321,6 @@ def reprocess_history_session(saved_name):
     statistics = get_statistics(data_peserta)
     hasil_alokasi = proses_berdasarkan_status(data_peserta)
 
-    # update session pointers so Download works for this file
     session['last_saved'] = file_path
     session['last_original'] = request.args.get('original', saved_name)
     session.modified = True
@@ -373,31 +333,6 @@ def reprocess_history_session(saved_name):
     })
 
 
-@app.route('/', methods=['GET'])
-def index():
-    # Clear per-session history on page load so reload doesn't show previous file
-    session.pop('last_original', None)
-    session.pop('last_saved', None)
-    return render_template('index.html')
-
-
-# Remove or simplify /history route (no server-side history)
-@app.route('/history', methods=['GET'])
-def history():
-    # History is now client-side only; return empty
-    return jsonify({'success': True, 'history': []})
-
-@app.route('/history/delete/<saved_name>', methods=['DELETE'])
-def delete_history(saved_name):
-    # Client-side only; no-op
-    return jsonify({'success': True})
-
-@app.route('/history/clear', methods=['DELETE'])
-def clear_history_route():
-    # Client-side only; no-op
-    return jsonify({'success': True})
-
-# Upload still saves to session-scoped private dir, but returns info for client storage
 @app.route('/upload', methods=['POST'])
 def upload_file():
     try:
@@ -429,7 +364,7 @@ def upload_file():
         return jsonify({
             'success': True,
             'filename': file.filename,
-            'saved_name': saved_name,  # for client-side history
+            'saved_name': saved_name,
             'count': len(data_peserta),
             'timestamp': datetime.datetime.now().strftime('%Y-%m-%d %H:%M'),
             'statistics': statistics,
@@ -441,7 +376,6 @@ def upload_file():
 
 @app.route('/download', methods=['GET'])
 def download_result():
-    # Only allow if session has a file
     saved_path = session.get('last_saved')
     original_name = session.get('last_original', 'results')
     if not saved_path or not os.path.exists(saved_path):
@@ -456,7 +390,6 @@ def download_result():
     fmt = request.args.get('format', 'xlsx').lower()
 
     if fmt == 'csv':
-        import csv, io
         out_txt = io.StringIO()
         writer = csv.writer(out_txt)
         writer.writerow(['Initials','Date of Birth','Gender','Height (cm)','Weight (kg)','Status','Health Issues','Group'])
@@ -465,18 +398,22 @@ def download_result():
                 writer.writerow([p['inisial'], p['tanggal_lahir'], p['jenis_kelamin'], p['tinggi_badan'], p['berat_badan'], p['status'], p['masalah_kesehatan'], 'A'])
             for p in data['kelompok_B']:
                 writer.writerow([p['inisial'], p['tanggal_lahir'], p['jenis_kelamin'], p['tinggi_badan'], p['berat_badan'], p['status'], p['masalah_kesehatan'], 'B'])
-        mem = io.BytesIO(out_txt.getvalue().encode('utf-8')); mem.seek(0)
+        mem = io.BytesIO(out_txt.getvalue().encode('utf-8'))
+        mem.seek(0)
         resp = send_file(mem, mimetype='text/csv', as_attachment=True, download_name=f'{base_name}_result.csv')
     else:
-        import io
         output = io.BytesIO()
         with pd.ExcelWriter(output, engine='openpyxl') as writer:
             for status, data in hasil_alokasi.items():
                 rows = []
                 for p in data['kelompok_A']:
-                    row = p.copy(); row['Group'] = 'A'; rows.append(row)
+                    row = p.copy()
+                    row['Group'] = 'A'
+                    rows.append(row)
                 for p in data['kelompok_B']:
-                    row = p.copy(); row['Group'] = 'B'; rows.append(row)
+                    row = p.copy()
+                    row['Group'] = 'B'
+                    rows.append(row)
                 if rows:
                     df = pd.DataFrame(rows)
                     df.columns = ['Initials','Date of Birth','Gender','Height (cm)','Weight (kg)','Status','Health Issues','Group']
@@ -496,19 +433,15 @@ def download_template():
     columns = ['inisial','tanggal_lahir','jenis_kelamin','tinggi_badan','berat_badan','status','masalah_kesehatan']
 
     if fmt == 'csv':
-        import csv
         out_txt = io.StringIO()
         writer = csv.writer(out_txt)
         writer.writerow(columns)
-        # optional example row
         writer.writerow(['AAA','2006-06-17','laki-laki','170','60','Siswa SMA','tidak ada'])
         mem = io.BytesIO(out_txt.getvalue().encode('utf-8'))
         mem.seek(0)
         return send_file(mem, mimetype='text/csv', as_attachment=True, download_name='template_dataset.csv')
 
-    # xlsx
     df = pd.DataFrame(columns=columns)
-    # optional example rows
     df.loc[0] = ['AAA','2006-06-17','laki-laki',170,60,'Siswa SMA','tidak ada']
     df.loc[1] = ['BBB','2002-03-11','perempuan',162,54,'Mahasiswa','ada']
     mem = io.BytesIO()
@@ -522,7 +455,6 @@ def download_template():
 
 
 def generate_dummy_dataset(n=500):
-    # Produce >= n entries, alpha-only initials
     statuses = ['Siswa SMA', 'Mahasiswa']
     genders = ['laki-laki', 'perempuan']
     healths = ['tidak ada', 'ada']
@@ -555,14 +487,8 @@ def generate_dummy_dataset(n=500):
 
 @app.route('/dummy', methods=['GET'])
 def dummy():
-    """
-    Generate a dummy CSV (≈520 rows) and let the user download it.
-    Does NOT auto-process, set session, or write history.
-    """
     try:
         data_peserta = generate_dummy_dataset(520)
-
-        # Build CSV in memory
         columns = ['inisial','tanggal_lahir','jenis_kelamin','tinggi_badan','berat_badan','status','masalah_kesehatan']
         out_txt = io.StringIO()
         writer = csv.writer(out_txt)
@@ -594,99 +520,5 @@ def dummy():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
-@app.route('/download-dummy/<saved_name>', methods=['GET'])
-def download_dummy_file(saved_name):
-    file_path = os.path.join(UPLOAD_FOLDER, saved_name)
-    if not os.path.exists(file_path):
-        return jsonify({'success': False, 'error': 'File not found'}), 404
-
-    # Find original name for nicer download name
-    download_name = 'dummy_dataset.csv'
-    history_file = os.path.join(UPLOAD_FOLDER, 'history.json')
-    if os.path.exists(history_file):
-        try:
-            with open(history_file, 'r') as f:
-                hist = json.load(f)
-            for h in hist:
-                if h.get('saved_name') == saved_name:
-                    download_name = h.get('original_name', download_name)
-                    break
-        except Exception:
-            pass
-
-    resp = send_file(
-        file_path,
-        mimetype='text/csv',
-        as_attachment=True,
-        download_name=download_name
-    )
-    resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
-    resp.headers['Pragma'] = 'no-cache'
-    resp.headers['Expires'] = '0'
-    return resp
-
-
-@app.route('/history', methods=['GET'])
-def history():
-    """
-    Returns upload history for the sidebar.
-    """
-    item = session.get('last_original')
-    if not item:
-        return jsonify({'success': True, 'history': []})
-    return jsonify({'success': True, 'history': [{
-        'original_name': item,
-        'saved_name': os.path.basename(session.get('last_saved', '')),
-        'count': None,
-        'timestamp': datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
-    }]})
-
-@app.route('/history/delete/<saved_name>', methods=['DELETE'])
-def delete_history(saved_name):
-    delete_from_history(saved_name)
-    return jsonify({'success': True})
-
-@app.route('/history/reprocess/<saved_name>', methods=['GET'])
-def reprocess_history(saved_name):
-    file_path = os.path.join(UPLOAD_FOLDER, saved_name)
-    if not os.path.exists(file_path):
-        return jsonify({'success': False, 'error': 'File not found'})
-    # find original name for display
-    history_file = os.path.join(UPLOAD_FOLDER, 'history.json')
-    original_name = saved_name
-    if os.path.exists(history_file):
-        try:
-            with open(history_file, 'r') as f:
-                hist = json.load(f)
-            for h in hist:
-                if h.get('saved_name') == saved_name:
-                    original_name = h.get('original_name', saved_name)
-                    break
-        except Exception:
-            pass
-    success, result = baca_file_data(file_path)
-    if not success:
-        return jsonify({'success': False, 'error': result})
-    data_peserta = result
-    statistics = get_statistics(data_peserta)
-    hasil_alokasi = proses_berdasarkan_status(data_peserta)
-    session['last_saved'] = saved_name
-    session['last_original'] = original_name
-    session.modified = True
-    return jsonify({
-        'success': True,
-        'filename': original_name,
-        'statistics': statistics,
-        'hasil_alokasi': hasil_alokasi
-    })
-
-
-@app.route('/history/clear', methods=['DELETE'])
-def clear_history_route():
-    clear_history()
-    return jsonify({'success': True})
-
-
 if __name__ == '__main__':
-    # Run Flask app in development mode
     app.run(host='127.0.0.1', port=5000, debug=True)
