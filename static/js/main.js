@@ -64,13 +64,10 @@ function setupEventListeners() {
     if (sidebarOverlay) sidebarOverlay.addEventListener('click', closeSidebar);
 
     if (fileInput) fileInput.addEventListener('change', handleFileSelect);
+
+    // Use pointerup to avoid double-open on Android (click + touch)
     if (uploadArea) {
-        // Fix for iOS: use touchend as well
-        uploadArea.addEventListener('click', triggerFileInput);
-        uploadArea.addEventListener('touchend', function(e) {
-            e.preventDefault();
-            triggerFileInput(e);
-        });
+        uploadArea.addEventListener('pointerup', triggerFileInput);
         uploadArea.addEventListener('dragover', handleDragOver);
         uploadArea.addEventListener('dragleave', handleDragLeave);
         uploadArea.addEventListener('drop', handleDrop);
@@ -100,7 +97,6 @@ function setupEventListeners() {
 
 function triggerFileInput(e) {
     if (!fileInput) return;
-    // Prevent triggering on button/label clicks
     if (e.target.tagName === 'BUTTON' || e.target.tagName === 'LABEL' || e.target.tagName === 'INPUT') return;
     fileInput.click();
 }
@@ -486,43 +482,39 @@ function downloadResults(format) {
     params.set('ts', Date.now());
     var url = '/download?' + params.toString();
 
-    // Detect mobile
     var isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
     if (isMobile) {
-        // Mobile: use direct navigation instead of fetch+blob
+        // Mobile: navigate directly so the browser handles the download
         downloadBtn.classList.remove('loading');
         downloadBtn.textContent = originalText;
-        window.location.href = url;
-    } else {
-        // Desktop: use fetch+blob for better UX
-        fetch(url, { cache: 'no-store' })
-          .then(function(r){ 
-              if (!r.ok) throw new Error('Download failed'); 
-              return r.blob(); 
-          })
-          .then(function(blob){
-              var dlUrl = window.URL.createObjectURL(blob);
-              var a = document.createElement('a');
-              a.href = dlUrl;
-              a.download = 'results.' + format;
-              document.body.appendChild(a);
-              a.click();
-              setTimeout(function() {
-                  window.URL.revokeObjectURL(dlUrl);
-                  document.body.removeChild(a);
-              }, 100);
-          })
-          .catch(function(err){ 
-              console.error(err);
-              // Fallback to direct navigation
-              window.location.href = url;
-          })
-          .finally(function(){
-              downloadBtn.classList.remove('loading');
-              downloadBtn.textContent = originalText;
-          });
+        window.location.assign(url);
+        return;
     }
+
+    // Desktop: keep fetch+blob
+    fetch(url, { cache: 'no-store' })
+      .then(function(r){ if (!r.ok) throw new Error('Download failed'); return r.blob(); })
+      .then(function(blob){
+          var dlUrl = window.URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = dlUrl;
+          a.download = 'results.' + format;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(function() {
+              window.URL.revokeObjectURL(dlUrl);
+              document.body.removeChild(a);
+          }, 200);
+      })
+      .catch(function(err){
+          console.error(err);
+          window.location.assign(url); // fallback
+      })
+      .finally(function(){
+          downloadBtn.classList.remove('loading');
+          downloadBtn.textContent = originalText;
+      });
 }
 
 function downloadTemplate(format) {
